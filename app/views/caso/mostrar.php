@@ -1,0 +1,170 @@
+<?php
+/** @var array $caso @var array $ig @var list<array> $esquemas @var ?array $vigente @var ?array $proxima
+ *  @var list<array> $exames @var ?array $elevacao @var list<array> $parcerias @var list<array> $avaliacoes */
+use App\Services\Regras;
+$ativo = $caso['status'] === 'ativo';
+$sitP = ['nao_abordada' => 'Não abordada', 'abordagem_agendada' => 'Abordagem agendada', 'testada' => 'Testada', 'em_tratamento' => 'Em tratamento',
+         'tratada' => 'Tratada', 'recusou' => 'Recusou', 'sem_contato' => 'Sem contato', 'desconhecida' => 'Desconhecida'];
+$autP = ['sim' => 'Autorizada', 'nao' => 'Não autorizada', 'com_apoio_profissional' => 'Autorizada, com apoio profissional', 'nao_informada' => 'Não informada'];
+$sitA = ['ausencia' => 'Ausência de manifestações', 'persistencia' => 'Persistência', 'reaparecimento' => 'Reaparecimento', 'surgimento' => 'Surgimento', 'nao_avaliado' => 'Não avaliado'];
+$stE = ['em_andamento' => 'Em andamento', 'concluido' => 'Concluído', 'interrompido' => 'Interrompido'];
+$intv = ['antecipada' => 'menor que 7 dias', 'ok' => '7 dias', 'atraso' => 'atraso (8–9 dias)', 'excedido' => 'acima de 9 dias'];
+$opts = static function (array $mapa, ?string $sel = null): string {
+    $h = ''; foreach ($mapa as $v => $t) { $h .= '<option value="' . e($v) . '"' . ($v === $sel ? ' selected' : '') . '>' . e($t) . '</option>'; } return $h;
+};
+$hoje = date('Y-m-d');
+?>
+<p><a href="<?= e(url('radar')) ?>">← Radar do dia</a></p>
+<header class="cabecalho">
+  <div>
+    <h1><?= e($caso['identificador_ficticio']) ?> · <?= e($caso['nome_ficticio']) ?></h1>
+    <p class="sub"><?= (int) $ig['semanas'] ?> sem + <?= (int) $ig['dias'] ?> d · DPP <?= e(data_br($caso['dpp'])) ?> (<?= e($caso['ig_ref_tipo']) ?>) · <?= e($caso['ubs_nome']) ?></p>
+  </div>
+  <div class="selos">
+    <span class="selo"><?= $ativo ? 'Caso ativo' : 'Acompanhamento gestacional encerrado' ?></span>
+    <span class="selo">Classificação: <?= e($caso['classificacao']) ?></span>
+  </div>
+</header>
+<?php if ($ok): ?><p class="mensagem ok" role="status"><?= e($ok) ?></p><?php endif; ?>
+<?php if ($erro): ?><p class="mensagem erro" role="alert"><?= e($erro) ?></p><?php endif; ?>
+<?php if ($elevacao): ?>
+<div class="mensagem clinica" role="note"><strong>Elevação de titulação:</strong> <?= e(Regras::NOME_TESTE[$elevacao['tipo']]) ?>
+  <?= e(Regras::titulo($elevacao['anterior'])) ?> → <?= e(Regras::titulo($elevacao['atual'])) ?> (<?= e(data_br($elevacao['data'])) ?>).
+  Avaliar possível reinfecção ou falha. O alerta não confirma diagnóstico.</div>
+<?php endif; ?>
+<nav class="abas" aria-label="Seções do caso">
+  <a href="#tratamento">Tratamento</a><a href="#exames">Exames</a><a href="#parcerias">Parcerias</a><a href="#avaliacao">Avaliação clínica</a>
+</nav>
+
+<div class="ficha">
+<section id="tratamento" class="cartao">
+  <h2>Tratamento</h2>
+  <?php if ($esquemas === []): ?><p>Nenhum esquema registrado.</p><?php endif; ?>
+  <?php foreach (array_reverse($esquemas) as $e): ?>
+    <div class="esquema<?= $e['status'] === 'interrompido' ? ' apagado' : '' ?>">
+      <h3>Esquema <?= (int) $e['numero'] ?> · <?= e($stE[$e['status']]) ?></h3>
+      <p class="sub"><?= (int) $e['doses_previstas'] ?> dose(s) prevista(s) · iniciado em <?= e(data_br($e['iniciado_em'])) ?>
+        <?= $e['status'] === 'interrompido' ? ' · interrompido em ' . e(data_br($e['interrompido_em'])) . ' (' . e(str_replace('_', ' ', (string) $e['motivo_interrupcao'])) . '); doses preservadas' : '' ?></p>
+      <?php if ($e['doses']): ?>
+      <ul class="lista">
+        <?php foreach ($e['doses'] as $d): ?>
+          <li><span><?= (int) $d['numero_dose'] ?>ª dose · <?= e(data_br($d['data_aplicacao'])) ?></span>
+              <span class="sub"><?= $d['medicamento'] === 'outro' ? e('Outro: ' . $d['medicamento_outro']) : 'Benzilpenicilina benzatina' ?> · <?= (int) $d['aplicacoes'] ?> aplicação(ões)<?= $d['intervalo_alerta'] ? ' · intervalo ' . e($intv[$d['intervalo_alerta']]) : '' ?></span></li>
+        <?php endforeach; ?>
+      </ul>
+      <?php endif; ?>
+    </div>
+  <?php endforeach; ?>
+  <?php if ($proxima): ?><p class="mensagem <?= $proxima['codigo'] === 'O4' ? 'info' : 'erro' ?>">
+    <?= ['O4' => 'A próxima dose vence hoje (7º dia).', 'O2' => "Dose atrasada: {$proxima['dias']}º dia desde a última.", 'O1' => "{$proxima['dias']} dias desde a última dose: reinício indicado, para avaliação profissional."][$proxima['codigo']] ?></p><?php endif; ?>
+
+  <?php if ($ativo && $vigente === null): ?>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/esquemas')) ?>" class="form linha">
+    <?= csrf_campo() ?>
+    <label>Doses previstas <select name="doses_previstas"><option value="1"<?= $caso['classificacao'] === 'recente' ? ' selected' : '' ?>>1 (recente)</option><option value="3"<?= $caso['classificacao'] !== 'recente' ? ' selected' : '' ?>>3 (tardia ou duração ignorada)</option></select></label>
+    <button class="botao">Iniciar esquema</button>
+  </form>
+  <?php elseif ($ativo): ?>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/doses')) ?>" class="form grade">
+    <?= csrf_campo() ?>
+    <label>Data da aplicação <input type="date" name="data_aplicacao" max="<?= e($hoje) ?>" value="<?= e($hoje) ?>" required></label>
+    <label>Medicamento <select name="medicamento"><option value="benzilpenicilina_benzatina">Benzilpenicilina benzatina</option><option value="outro">Outro</option></select></label>
+    <label>Qual (se outro) <input name="medicamento_outro" maxlength="120"></label>
+    <label>Aplicações <select name="aplicacoes"><option value="2">2 (1,2 milhão UI em cada glúteo)</option><option value="1">1</option></select></label>
+    <label>Lote <input name="lote" maxlength="60"></label>
+    <label>Aplicado por <input name="aplicado_por" maxlength="120"></label>
+    <label class="check"><input type="checkbox" name="confirmar_antecipada" value="1"> Confirmo o registro com intervalo menor que 7 dias</label>
+    <div><button class="botao">Registrar dose</button></div>
+  </form>
+  <details>
+    <summary>Reiniciar esquema</summary>
+    <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/reinicio')) ?>" class="form grade">
+      <?= csrf_campo() ?>
+      <label>Motivo <select name="motivo"><option value="intervalo_excedido">Intervalo excedido</option><option value="retratamento">Retratamento</option><option value="outro">Outro</option></select></label>
+      <label>Detalhe <input name="motivo_texto" maxlength="255"></label>
+      <label>Doses previstas no novo esquema <select name="doses_previstas"><option value="3">3</option><option value="1">1</option></select></label>
+      <label class="check"><input type="checkbox" name="confirmar" value="1" required> Confirmo a decisão profissional de reiniciar</label>
+      <div><button class="botao secundario">Interromper e iniciar novo esquema</button></div>
+    </form>
+  </details>
+  <?php endif; ?>
+</section>
+
+<section id="exames" class="cartao">
+  <h2>Exames</h2>
+  <div class="tabela-caixa">
+  <table class="tabela">
+    <thead><tr><th scope="col" class="w15">Coleta</th><th scope="col" class="w20">Exame</th><th scope="col" class="w20">Resultado</th><th scope="col" class="w20">Valor de referência</th><th scope="col" class="w25">Laboratório</th></tr></thead>
+    <tbody>
+    <?php foreach (array_reverse($exames) as $x): $reag = $x['resultado'] === 'reagente'; ?>
+      <tr>
+        <td><?= e(data_br($x['data_coleta'])) ?></td>
+        <td><?= e(Regras::NOME_TESTE[$x['tipo']]) ?><span class="sub bloco"><?= $x['finalidade'] === 'diagnostico' ? 'Teste inicial' : 'Controle' ?></span></td>
+        <td class="<?= $reag ? 'fora' : '' ?>"><?= $reag ? 'Reagente' : 'Não reagente' ?><?= $x['titulo_denominador'] ? ' · ' . e(Regras::titulo((int) $x['titulo_denominador'])) : '' ?></td>
+        <td><?= e(Regras::REFERENCIA[$x['tipo']]) ?></td>
+        <td><?= e($x['laboratorio'] ?: '—') ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+  </div>
+  <p class="nota">Valores de referência conforme o teste; confira sempre o laudo do laboratório. Testes treponêmicos podem continuar reagentes após o tratamento e não servem para monitorar a resposta.</p>
+  <?php if ($ativo): ?>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/exames')) ?>" class="form grade">
+    <?= csrf_campo() ?>
+    <label>Método <select name="tipo"><option value="vdrl">VDRL</option><option value="rpr">RPR</option></select></label>
+    <label>Resultado <select name="resultado"><option value="reagente">Reagente</option><option value="nao_reagente">Não reagente</option></select></label>
+    <label>Titulação, 1: <input type="number" name="titulo" min="1" max="2048"></label>
+    <label>Data da coleta <input type="date" name="data_coleta" max="<?= e($hoje) ?>" required></label>
+    <label>Laboratório <input name="laboratorio" maxlength="120"></label>
+    <div><button class="botao">Registrar exame</button></div>
+  </form>
+  <?php endif; ?>
+</section>
+
+<section id="parcerias" class="cartao">
+  <h2>Parcerias</h2>
+  <p class="nota">O sistema nunca contata a parceria nem revela o diagnóstico da gestante. A abordagem é da equipe.</p>
+  <?php foreach ($parcerias as $p): ?>
+    <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/parcerias/' . $p['id'])) ?>" class="form grade parceria">
+      <?= csrf_campo() ?>
+      <h3><?= e($p['rotulo']) ?><span class="sub"> · última exposição <?= e(data_br($p['data_ultima_exposicao'])) ?></span></h3>
+      <label>Situação <select name="situacao"<?= $ativo ? '' : ' disabled' ?>><?= $opts($sitP, $p['situacao']) ?></select></label>
+      <label>Comunicação <select name="autorizacao"<?= $ativo ? '' : ' disabled' ?>><?= $opts($autP, $p['autorizacao_comunicacao']) ?></select></label>
+      <?php if ($ativo): ?><div><button class="botao secundario">Salvar</button></div><?php endif; ?>
+    </form>
+  <?php endforeach; ?>
+  <?php if ($ativo): ?>
+  <details>
+    <summary>Adicionar parceria</summary>
+    <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/parcerias')) ?>" class="form grade">
+      <?= csrf_campo() ?>
+      <label>Última exposição <input type="date" name="data_ultima_exposicao" max="<?= e($hoje) ?>"></label>
+      <label>Situação <select name="situacao"><?= $opts($sitP) ?></select></label>
+      <label>Comunicação <select name="autorizacao"><?= $opts($autP, 'nao_informada') ?></select></label>
+      <label>Observação <input name="observacao" maxlength="255"></label>
+      <div><button class="botao">Adicionar</button></div>
+    </form>
+  </details>
+  <?php endif; ?>
+</section>
+
+<section id="avaliacao" class="cartao">
+  <h2>Avaliação clínica</h2>
+  <?php if ($avaliacoes === []): ?><p>Nenhuma avaliação registrada.</p><?php endif; ?>
+  <ul class="lista">
+    <?php foreach ($avaliacoes as $a): ?>
+      <li><span><?= e(data_br($a['data_avaliacao'])) ?> · <?= e($sitA[$a['situacao']]) ?></span><?php if ($a['observacao']): ?><span class="sub"><?= e($a['observacao']) ?></span><?php endif; ?></li>
+    <?php endforeach; ?>
+  </ul>
+  <?php if ($ativo): ?>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/avaliacoes')) ?>" class="form grade">
+    <?= csrf_campo() ?>
+    <label>Data <input type="date" name="data_avaliacao" max="<?= e($hoje) ?>" value="<?= e($hoje) ?>" required></label>
+    <label>Situação <select name="situacao"><?= $opts($sitA) ?></select></label>
+    <label class="largo">Observação <input name="observacao" maxlength="1000"></label>
+    <div><button class="botao">Registrar avaliação</button></div>
+  </form>
+  <?php endif; ?>
+</section>
+</div>
