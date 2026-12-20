@@ -15,6 +15,6 @@ return [
     ],
     'gemini' => [
         'chave'  => '',                    // vazio = só a regra de reserva
-        'modelo' => 'gemini-2.5-flash',
+        'modelo' => 'gemini-3.5-flash',    // confira o nome no Google AI Studio
     ],
 ];

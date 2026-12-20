@@ -12,6 +12,7 @@ use App\Core\View;
 use App\Repositories\CasoRepositorio;
 use App\Repositories\FichaRepositorio;
 use App\Repositories\IdadeGestacional;
+use App\Services\LeitorLaudo;
 use App\Services\Regras;
 
 final class CasoController
@@ -62,7 +63,7 @@ final class CasoController
             'caso' => $caso, 'ig' => $ig, 'esquemas' => $esquemas, 'vigente' => $vigente, 'proxima' => $proxima,
             'exames' => $exames, 'elevacao' => Regras::elevacaoTitulacao($exames),
             'parcerias' => FichaRepositorio::parcerias($id), 'avaliacoes' => FichaRepositorio::avaliacoes($id),
-            'ok' => Session::flash('ok'), 'erro' => Session::flash('erro'),
+            'ok' => Session::flash('ok'), 'erro' => Session::flash('erro'), 'laudo' => $_SESSION['laudo'][$id] ?? null,
         ], $caso['identificador_ficticio']);
     }
 
@@ -182,11 +183,14 @@ final class CasoController
         if ($res === 'reagente' && $titulo > 0 && ($titulo & ($titulo - 1)) !== 0) {
             self::voltar($id, 'exames', null, 'Titulação inválida: use 1:1, 1:2, 1:4, 1:8...');
         }
+        $laudo = !empty($_POST['usar_laudo']) ? ($_SESSION['laudo'][$id] ?? null) : null;
         Db::executar(
             "INSERT INTO exames (caso_id, finalidade, tipo, resultado, titulo_denominador, laboratorio, data_coleta, laudo_texto, origem, confirmado_por, confirmado_em)
-             VALUES (?, 'controle', ?, ?, ?, ?, ?, ?, 'manual', ?, NOW())",
-            [$id, $tipo, $res, $res === 'reagente' && $titulo > 0 ? $titulo : null, post_texto('laboratorio', 120), $data, null, Auth::id()]
+             VALUES (?, 'controle', ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+            [$id, $tipo, $res, $res === 'reagente' && $titulo > 0 ? $titulo : null, post_texto('laboratorio', 120), $data,
+             $laudo['texto'] ?? null, $laudo['origem'] ?? 'manual', Auth::id()]
         );
+        unset($_SESSION['laudo'][$id]);
         Auditoria::registrar('criar', 'exames', Db::ultimoId(), null, ['tipo' => $tipo, 'resultado' => $res, 'titulo' => $titulo]);
         self::voltar($id, 'exames', 'Exame registrado.');
     }
@@ -239,5 +243,72 @@ final class CasoController
         );
         Auditoria::registrar('criar', 'avaliacoes_clinicas', Db::ultimoId(), null, ['situacao' => $sit]);
         self::voltar($id, 'avaliacao', 'Avaliação registrada.');
+    }
+
+    /** RF18, RF19: lê o laudo e mostra os dados para conferência; não grava nada. */
+    public static function lerLaudo(int $id): void
+    {
+        self::caso($id, true);
+        $texto = post_texto('laudo', 2000);
+        if ($texto === '') {
+            self::voltar($id, 'exames', null, 'Cole o texto do laudo fictício.');
+        }
+        $r = LeitorLaudo::ler($texto);
+        $_SESSION['laudo'][$id] = $r + ['texto' => $texto];
+        Auditoria::registrar('ler_laudo', 'casos', $id, null, ['origem' => $r['origem']]);
+        self::voltar($id, 'exames');
+    }
+
+    public static function descartarLaudo(int $id): void
+    {
+        self::caso($id);
+        unset($_SESSION['laudo'][$id]);
+        self::voltar($id, 'exames');
+    }
+
+    /** RF29–RF31: encerramento por parto, transferência ou perda de seguimento. Não significa cura. */
+    public static function encerrar(int $id): void
+    {
+        $caso = self::caso($id, true);
+        $tipo = post_opcao('tipo', ['parto', 'transferencia', 'perda_seguimento']);
+        $data = post_data('data');
+        $detalhe = post_texto('detalhe');
+        $conf = post_opcao('confirmacao', ['calculo', 'adequado', 'inadequado', 'indeterminado']);
+        $just = post_texto('justificativa', 1000);
+        if ($tipo === null || $data === null || $data > date('Y-m-d') || $data < $caso['aberto_em'] && $tipo !== 'parto') {
+            self::voltar($id, 'encerramento', null, 'Informe o tipo de encerramento e uma data válida, que não pode ser futura.');
+        }
+        if ($tipo !== 'parto' && $detalhe === '') {
+            self::voltar($id, 'encerramento', null, 'Informe o destino da transferência ou a justificativa da perda de seguimento.');
+        }
+        if ($tipo === 'parto') {
+            $esq = FichaRepositorio::esquemas($id);
+            $calc = Regras::adequacao($esq, $data, $caso['classificacao'], (bool) $caso['avaliacao_individualizada']);
+            $confirmada = ($conf === null || $conf === 'calculo') ? $calc['resultado'] : $conf;
+            if ($confirmada !== $calc['resultado'] && $just === '') {
+                self::voltar($id, 'encerramento', null, 'Para registrar um resultado diferente do cálculo, escreva a justificativa profissional.');
+            }
+            $validoId = count($esq) === 1 ? (int) $esq[0]['id'] : null;
+        } else {
+            $calc = ['resultado' => 'nao_aplicavel', 'motivos' => ['não se aplica a ' . str_replace('_', ' ', $tipo)]];
+            $confirmada = 'nao_aplicavel';
+            $validoId = null;
+        }
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        if ($tipo === 'parto') {
+            Db::executar('UPDATE gestantes SET data_parto = ? WHERE id = ?', [$data, $caso['gestante_id']]);
+        }
+        Db::executar(
+            "UPDATE casos SET status = 'encerrado', encerramento_tipo = ?, encerrado_em = ?, encerramento_detalhe = ?, encerrado_por = ?,
+                    adequacao_calculada = ?, adequacao_motivos = ?, adequacao_confirmada = ?, adequacao_justificativa = ?,
+                    adequacao_confirmada_por = ?, esquema_valido_id = ? WHERE id = ?",
+            [$tipo, $data, $detalhe, Auth::id(), $calc['resultado'], implode('; ', $calc['motivos']), $confirmada,
+             $just ?: null, Auth::id(), $validoId, $id]
+        );
+        $pdo->commit();
+        Auditoria::registrar('encerrar', 'casos', $id, ['status' => 'ativo'],
+            ['tipo' => $tipo, 'adequacao_calculada' => $calc['resultado'], 'adequacao_confirmada' => $confirmada]);
+        self::voltar($id, 'encerramento', 'Acompanhamento gestacional encerrado.');
     }
 }

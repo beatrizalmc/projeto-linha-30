@@ -32,5 +32,26 @@ t('CA14 ordem de cadastro trocada', R::elevacaoTitulacao([$e('vdrl', 32, '2026-1
 t('CA15 reagente sem título fica fora', R::elevacaoTitulacao([$e('vdrl', 8, '2026-11-01'), $e('vdrl', null, '2026-12-01')]), null);
 t('treponêmico nunca entra na comparação', R::elevacaoTitulacao([$e('teste_rapido_treponemico', null, '2026-11-01'), $e('fta_abs', null, '2026-12-01')]), null);
 
+
+// Adequação (parto em 30/03/2027; demais critérios atendidos, salvo indicação)
+$P = '2027-03-30';
+$b = fn (string $d, string $m = 'benzilpenicilina_benzatina') => ['data_aplicacao' => $d, 'medicamento' => $m];
+$A = fn (array $doses, string $c = 'tardia', ?string $p = '2027-03-30', bool $ind = false, int $esq = 1) =>
+    R::adequacao(array_fill(0, $esq, ['doses' => $doses]), $p, $c, $ind)['resultado'];
+t('CA20 recente, 1 dose 44 dias antes: adequado', $A([$b('2027-02-14')], 'recente'), 'adequado');
+t('CA21 tardia, 3 doses começando 30 dias antes: adequado', $A([$b('2027-02-28'), $b('2027-03-07'), $b('2027-03-14')]), 'adequado');
+t('CA22 início 20 dias antes: inadequado', $A([$b('2027-03-10')], 'recente'), 'inadequado');
+t('CA23 tardia com só 2 doses: inadequado', $A([$b('2027-02-18'), $b('2027-02-25')]), 'inadequado');
+t('CA24 intervalo de 10 dias: inadequado', $A([$b('2027-02-14'), $b('2027-02-21'), $b('2027-03-03')]), 'inadequado');
+t('CA25 classificação pendente: indeterminado', $A([$b('2027-02-14')], 'pendente'), 'indeterminado');
+t('CA25 sem data do parto: indeterminado', $A([$b('2027-02-14')], 'recente', null), 'indeterminado');
+t('CA27 início na 32ª semana, 45 dias antes, completo: adequado', $A([$b('2027-02-13'), $b('2027-02-20'), $b('2027-02-27')]), 'adequado');
+t('CA28 medicamento outro: inadequado', $A([$b('2027-02-14', 'outro')], 'recente'), 'inadequado');
+t('CA29 avaliação individualizada: indeterminado', $A([$b('2027-02-14')], 'recente', $P, true), 'indeterminado');
+t('CA30 intervalo de 6 dias: inadequado', $A([$b('2027-02-14'), $b('2027-02-20'), $b('2027-02-27')]), 'inadequado');
+t('CA09 (V08 fora) dois esquemas: indeterminado', $A([$b('2027-02-14')], 'recente', $P, false, 2), 'indeterminado');
+t('dose no dia do parto: não concluído antes', $A([$b('2027-03-30')], 'recente'), 'inadequado');
+t('motivo listado', R::adequacao([['doses' => [$b('2027-03-10')]]], $P, 'recente', false)['motivos'][0], 'início com menos de 30 dias de antecedência do parto');
+
 echo "---- $ok ok, $falha falhas\n";
 exit($falha > 0 ? 1 : 0);

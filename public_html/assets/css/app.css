@@ -200,3 +200,7 @@ a.botao { display: inline-flex; align-items: center; justify-content: center; te
 a.botao:hover { color: #fff; }
 .ficha .tabela { min-width: 0; }
 .ficha .tabela th, .ficha .tabela td { padding: 10px 10px; }
+.largo-total { grid-column: 1 / -1; }
+.cartao.encerrado { border: 2px solid var(--tinta-suave); }
+.cartao.encerrado p { margin: 0; }
+.form textarea { font: inherit; padding: 8px 12px; border: 1px solid #9aa3ae; border-radius: var(--raio); resize: vertical; }

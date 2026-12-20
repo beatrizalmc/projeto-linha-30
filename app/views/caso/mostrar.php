@@ -13,6 +13,11 @@ $opts = static function (array $mapa, ?string $sel = null): string {
     $h = ''; foreach ($mapa as $v => $t) { $h .= '<option value="' . e($v) . '"' . ($v === $sel ? ' selected' : '') . '>' . e($t) . '</option>'; } return $h;
 };
 $hoje = date('Y-m-d');
+$adeqN = ['adequado' => 'Adequado', 'inadequado' => 'Inadequado', 'indeterminado' => 'Indeterminado', 'nao_aplicavel' => 'Não aplicável'];
+$encN = ['parto' => 'Parto', 'transferencia' => 'Transferência', 'perda_seguimento' => 'Perda de seguimento'];
+$ld = $laudo['dados'] ?? null;
+$pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tipo'] : 'vdrl', 'resultado' => $ld['resultado'] ?? 'reagente',
+         'titulo' => $ld['titulo'] ?? '', 'data' => $ld['data'] ?? ''];
 ?>
 <p><a href="<?= e(url('radar')) ?>">← Radar do dia</a></p>
 <header class="cabecalho">
@@ -25,6 +30,15 @@ $hoje = date('Y-m-d');
     <span class="selo">Classificação: <?= e($caso['classificacao']) ?></span>
   </div>
 </header>
+<?php if (!$ativo): ?>
+<div class="cartao encerrado">
+  <h2>Acompanhamento gestacional encerrado · <?= e($encN[$caso['encerramento_tipo']] ?? '') ?></h2>
+  <p>Em <?= e(data_br($caso['encerrado_em'])) ?><?= $caso['encerramento_detalhe'] ? ' · ' . e($caso['encerramento_detalhe']) : '' ?>. O encerramento não significa cura clínica nem sorológica; o histórico fica disponível só para leitura.</p>
+  <p><strong>Adequação do tratamento:</strong> <?= e($adeqN[$caso['adequacao_confirmada']] ?? '—') ?>
+    <span class="sub">(cálculo do sistema: <?= e($adeqN[$caso['adequacao_calculada']] ?? '—') ?>; <?= e((string) $caso['adequacao_motivos']) ?>)</span></p>
+  <?php if ($caso['adequacao_justificativa']): ?><p class="sub">Justificativa profissional: <?= e($caso['adequacao_justificativa']) ?></p><?php endif; ?>
+</div>
+<?php endif; ?>
 <?php if ($ok): ?><p class="mensagem ok" role="status"><?= e($ok) ?></p><?php endif; ?>
 <?php if ($erro): ?><p class="mensagem erro" role="alert"><?= e($erro) ?></p><?php endif; ?>
 <?php if ($elevacao): ?>
@@ -110,15 +124,31 @@ $hoje = date('Y-m-d');
   </div>
   <p class="nota">Valores de referência conforme o teste; confira sempre o laudo do laboratório. Testes treponêmicos podem continuar reagentes após o tratamento e não servem para monitorar a resposta.</p>
   <?php if ($ativo): ?>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/laudo')) ?>" class="form grade">
+    <?= csrf_campo() ?>
+    <label class="largo">Colar laudo fictício (sem nome ou documento da gestante)
+      <textarea name="laudo" rows="4" maxlength="2000" placeholder="Ex.: VDRL: REAGENTE · Titulação 1:16 · Coleta 05/12/2026"></textarea></label>
+    <div><button class="botao secundario">Ler laudo com IA</button></div>
+  </form>
+  <?php if ($laudo): ?>
+  <div class="mensagem info" role="status">
+    <strong>Dados extraídos <?= $laudo['origem'] === 'ia' ? 'pela IA' : 'pela regra de reserva' ?>: confira e corrija antes de salvar.</strong>
+    Nada foi gravado ainda.<?= $laudo['aviso'] ? ' ' . e($laudo['aviso']) : '' ?>
+  </div>
+  <?php endif; ?>
   <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/exames')) ?>" class="form grade">
     <?= csrf_campo() ?>
-    <label>Método <select name="tipo"><option value="vdrl">VDRL</option><option value="rpr">RPR</option></select></label>
-    <label>Resultado <select name="resultado"><option value="reagente">Reagente</option><option value="nao_reagente">Não reagente</option></select></label>
-    <label>Titulação, 1: <input type="number" name="titulo" min="1" max="2048"></label>
-    <label>Data da coleta <input type="date" name="data_coleta" max="<?= e($hoje) ?>" required></label>
+    <?php if ($laudo): ?><input type="hidden" name="usar_laudo" value="1"><?php endif; ?>
+    <label>Método <select name="tipo"><?= $opts(['vdrl' => 'VDRL', 'rpr' => 'RPR'], $pref['tipo']) ?></select></label>
+    <label>Resultado <select name="resultado"><?= $opts(['reagente' => 'Reagente', 'nao_reagente' => 'Não reagente'], $pref['resultado']) ?></select></label>
+    <label>Titulação, 1: <input type="number" name="titulo" min="1" max="2048" value="<?= e((string) $pref['titulo']) ?>"></label>
+    <label>Data da coleta <input type="date" name="data_coleta" max="<?= e($hoje) ?>" value="<?= e((string) $pref['data']) ?>" required></label>
     <label>Laboratório <input name="laboratorio" maxlength="120"></label>
-    <div><button class="botao">Registrar exame</button></div>
+    <div><button class="botao"><?= $laudo ? 'Confirmar e salvar' : 'Registrar exame' ?></button></div>
   </form>
+  <?php if ($laudo): ?>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/laudo/descartar')) ?>"><?= csrf_campo() ?><button class="botao secundario">Cancelar leitura</button></form>
+  <?php endif; ?>
   <?php endif; ?>
 </section>
 
@@ -167,4 +197,19 @@ $hoje = date('Y-m-d');
   </form>
   <?php endif; ?>
 </section>
+<?php if ($ativo): ?>
+<section id="encerramento" class="cartao largo-total">
+  <h2>Encerrar acompanhamento gestacional</h2>
+  <p class="nota">O encerramento não significa cura. No parto, o sistema calcula a adequação do tratamento e você confirma ou ajusta, com justificativa. Faltando informação, o resultado é "indeterminado".</p>
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/encerramento')) ?>" class="form grade">
+    <?= csrf_campo() ?>
+    <label>Tipo <select name="tipo"><?= $opts($encN) ?></select></label>
+    <label>Data (do parto, se for o caso) <input type="date" name="data" max="<?= e($hoje) ?>" required></label>
+    <label>Destino ou justificativa (transferência e perda de seguimento) <input name="detalhe" maxlength="255"></label>
+    <label>Adequação (só no parto) <select name="confirmacao"><option value="calculo">Usar o cálculo do sistema</option><?= $opts(['adequado' => 'Adequado', 'inadequado' => 'Inadequado', 'indeterminado' => 'Indeterminado']) ?></select></label>
+    <label class="largo">Justificativa profissional (obrigatória se diferente do cálculo) <input name="justificativa" maxlength="1000"></label>
+    <div><button class="botao secundario">Encerrar acompanhamento</button></div>
+  </form>
+</section>
+<?php endif; ?>
 </div>

@@ -28,6 +28,9 @@ $r->add('POST', '/casos/{id}/exames', [CasoController::class, 'registrarExame'],
 $r->add('POST', '/casos/{id}/parcerias', [CasoController::class, 'novaParceria'], $E);
 $r->add('POST', '/casos/{id}/parcerias/{pid}', [CasoController::class, 'atualizarParceria'], $E);
 $r->add('POST', '/casos/{id}/avaliacoes', [CasoController::class, 'registrarAvaliacao'], $E);
+$r->add('POST', '/casos/{id}/laudo', [CasoController::class, 'lerLaudo'], $E);
+$r->add('POST', '/casos/{id}/laudo/descartar', [CasoController::class, 'descartarLaudo'], $E);
+$r->add('POST', '/casos/{id}/encerramento', [CasoController::class, 'encerrar'], $E);
 $r->add('GET',  '/painel', [PainelController::class, 'index'], $G);
 
 return $r;
