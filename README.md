@@ -4,18 +4,18 @@ Sistema web para equipes de UBS acompanharem gestantes com sífilis: esquemas e 
 
 > **Dados fictícios. Não substitui avaliação profissional.** O sistema organiza o cuidado; não diagnostica, não prescreve e não define conduta. As regras clínicas foram revisadas pela autora com base nos documentos oficiais do Ministério da Saúde (ver documento de requisitos).
 
-## Estado atual (base)
+## O que o sistema faz
 
-- Login com bloqueio após 5 tentativas erradas em 15 min
-- Sessão segura (HttpOnly, SameSite, novo ID no login, expira após 30 min sem uso)
-- Token CSRF em todo formulário
-- Autorização no servidor por perfil (enfermeira, gestora) e isolamento por UBS
-- Auditoria só de inclusão (login, acesso negado, CSRF inválido, retificações)
-- Cabeçalhos de segurança (CSP, bloqueio de iframe) e `no-store` em páginas com dados
-- Layout desktop-first, responsivo até tablet e celular
-- Telas base: login, radar (lista de casos), ficha (cabeçalho) e painel (contagem por UBS)
+- **Radar do dia:** lista, por prioridade, quem precisa de ação hoje: elevação de titulação, manifestação clínica, tratamento não iniciado, dose que vence hoje, dose atrasada, reinício indicado e parcerias pendentes.
+- **Cadastro:** gestante, idade gestacional (DPP calculada) e teste inicial. Um único teste reagente basta para abrir o caso e iniciar o tratamento.
+- **Tratamento:** esquemas e doses com controle de intervalo (7 dias; atraso no 8º e 9º; reinício indicado a partir do 10º). Dose antecipada só com confirmação; reinício só com confirmação profissional, preservando as doses anteriores.
+- **Exames:** VDRL e RPR de controle com o valor de referência ao lado do resultado. Testes treponêmicos não são aceitos como controle.
+- **Leitura de laudo com IA (Gemini):** extrai método, resultado, titulação e data de um laudo fictício; a resposta é validada no servidor e a profissional confere antes de salvar. Se a IA falhar, uma regra de reserva assume.
+- **Parcerias e avaliação clínica:** situação e autorização de comunicação da parceria (o sistema nunca contata ninguém); histórico de avaliações sem sobrescrita.
+- **Encerramento:** parto, transferência ou perda de seguimento, sempre como "Acompanhamento gestacional encerrado" (não é cura). No parto, o sistema calcula a adequação do tratamento e mostra os motivos; a profissional confirma ou ajusta com justificativa.
+- **Segurança:** login com bloqueio após 5 tentativas, sessão que expira em 30 min, CSRF, permissões checadas no servidor, isolamento por UBS, auditoria e cabeçalhos de segurança.
 
-Próximos passos: tratamento e doses, alertas, exames com IA, encerramento e painel completo.
+Fora desta versão, por decisão de escopo: ciclo de vida formal dos alertas, retificação pela interface, seguimento pós-parto, painel com indicadores completos e as regras V01 (referência no nadir) e V08 (esquemas múltiplos), que dependem de validação clínica antes de uso.
 
 ## Estrutura
 
@@ -49,7 +49,15 @@ Abra http://127.0.0.1:8080 e entre com um usuário de teste (senha `Demo@2026`):
 | bruno@linha30.demo | Enfermeiro, UBS Vila Nova |
 | claudia@linha30.demo | Gestora (só indicadores) |
 
-Testes de segurança via HTTP (com o servidor local no ar): `bash tests/http_smoke.sh`
+Testes (90 no total):
+
+```bash
+php tests/regras_test.php         # regras clínicas: intervalos, titulação, adequação
+php tests/laudo_test.php          # leitura de laudo com IA simulada e regra de reserva
+bash tests/http_smoke.sh          # segurança (servidor local no ar)
+bash tests/fluxo_test.sh          # fluxo da enfermeira (recarregue o seed antes)
+bash tests/encerramento_test.sh   # laudo e encerramento (recarregue o seed antes)
+```
 
 ## Publicar na HostGator (plano P)
 
@@ -59,7 +67,10 @@ Testes de segurança via HTTP (com o servidor local no ar): `bash tests/http_smo
 4. **Configuração:** copie `config/config.example.php` para `config/config.php` e preencha o banco (`localhost`, nome do banco com o prefixo da conta, usuário e senha). Deixe `ambiente` como `producao`.
 5. **PHP:** cPanel › Selecionar versão do PHP › 8.1 ou mais nova, com `pdo_mysql` ativo.
 6. **HTTPS:** ative o SSL gratuito do domínio. O `.htaccess` já redireciona para HTTPS.
-7. **Senha:** troque a senha dos usuários de teste antes de divulgar o link.
+7. **IA:** em `config/config.php`, preencha `gemini.chave` e `gemini.modelo` (o nome exato aparece no Google AI Studio em "Get code"). Sem chave, a regra de reserva funciona sozinha.
+8. **Senha:** troque a senha dos usuários de teste antes de divulgar o link.
+
+Para atualizar uma instalação: substitua `app/` e o conteúdo de `public_html/`. Não reimporte os arquivos `.sql`.
 
 ## Segurança e privacidade
 
