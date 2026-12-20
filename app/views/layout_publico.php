@@ -5,7 +5,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($tituloPagina) ?> · Linha 30</title>
-<link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>">
+<link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
+<link rel="preload" href="<?= e(url('assets/fonts/inter-latin.woff2')) ?>" as="font" type="font/woff2" crossorigin>
 </head>
 <body class="publico">
 <main id="conteudo" class="publico-centro">

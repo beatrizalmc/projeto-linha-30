@@ -19,16 +19,41 @@ $ld = $laudo['dados'] ?? null;
 $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tipo'] : 'vdrl', 'resultado' => $ld['resultado'] ?? 'reagente',
          'titulo' => $ld['titulo'] ?? '', 'data' => $ld['data'] ?? ''];
 ?>
-<p><a href="<?= e(url('radar')) ?>">← Radar do dia</a></p>
-<header class="cabecalho">
-  <div>
-    <h1><?= e($caso['identificador_ficticio']) ?> · <?= e($caso['nome_ficticio']) ?></h1>
-    <p class="sub"><?= (int) $ig['semanas'] ?> sem + <?= (int) $ig['dias'] ?> d · DPP <?= e(data_br($caso['dpp'])) ?> (<?= e($caso['ig_ref_tipo']) ?>) · <?= e($caso['ubs_nome']) ?></p>
+<?php
+$ultimo = null; foreach ($exames as $x) { if (in_array($x['tipo'], Regras::NAO_TREPONEMICOS, true)) { $ultimo = $x; } }
+$esqV = null; foreach ($esquemas as $e) { if ($vigente && (int) $e['id'] === (int) $vigente['id']) { $esqV = $e; } }
+$ultDose = null; if ($esqV && $esqV['doses']) { $ultDose = end($esqV['doses']); }
+if ($esqV) { $trat = 'Esquema ' . (int) $esqV['numero'] . ' · ' . count($esqV['doses']) . ' de ' . (int) $esqV['doses_previstas'] . ' doses'; }
+elseif ($esquemas !== []) { $trat = 'Esquema ' . (int) end($esquemas)['numero'] . ' · ' . mb_strtolower($stE[end($esquemas)['status']]); }
+else { $trat = 'Não iniciado'; }
+if ($proxima) { $prox = ['O4' => 'Vence hoje', 'O2' => 'Atrasada · ' . $proxima['dias'] . 'º dia', 'O1' => 'Reinício indicado'][$proxima['codigo']]; }
+elseif ($esqV && $ultDose && count($esqV['doses']) < (int) $esqV['doses_previstas']) { $prox = data_br(date('Y-m-d', strtotime($ultDose['data_aplicacao'] . ' +7 days'))); }
+elseif ($esqV && !$ultDose) { $prox = '1ª dose pendente'; }
+else { $prox = '—'; }
+$pendP = count(array_filter($parcerias, static fn ($p) => $p['situacao'] !== 'tratada'));
+$alertaDose = $proxima && $proxima['codigo'] !== 'O4';
+$classN = ['recente' => 'Recente', 'tardia' => 'Tardia ou duração ignorada', 'pendente' => 'Classificação pendente'];
+?>
+<a class="voltar" href="<?= e(url('radar')) ?>">← Radar do dia</a>
+<header class="resumo">
+  <div class="resumo-id">
+    <span class="avatar grande" aria-hidden="true"><?= e(mb_strtoupper(mb_substr($caso['nome_ficticio'], 0, 1))) ?></span>
+    <div>
+      <h1><?= e($caso['nome_ficticio']) ?></h1>
+      <p class="sub"><?= e($caso['identificador_ficticio']) ?> · <?= e($caso['ubs_nome']) ?></p>
+    </div>
+    <div class="selos">
+      <span class="selo <?= $ativo ? 'verde' : 'cinza' ?>"><?= $ativo ? 'Caso ativo' : 'Acompanhamento gestacional encerrado' ?></span>
+      <span class="selo">Classificação: <?= e($classN[$caso['classificacao']] ?? $caso['classificacao']) ?></span>
+    </div>
   </div>
-  <div class="selos">
-    <span class="selo"><?= $ativo ? 'Caso ativo' : 'Acompanhamento gestacional encerrado' ?></span>
-    <span class="selo">Classificação: <?= e($caso['classificacao']) ?></span>
-  </div>
+  <dl class="indicadores">
+    <div><dt>Idade gestacional</dt><dd><?= (int) $ig['semanas'] ?> sem + <?= (int) $ig['dias'] ?> d</dd><dd class="sub">DPP <?= e(data_br($caso['dpp'])) ?> (<?= e($caso['ig_ref_tipo']) ?>)</dd></div>
+    <div><dt>Tratamento</dt><dd><?= e($trat) ?></dd></div>
+    <div class="<?= $alertaDose ? 'alerta' : ($proxima ? 'atencao' : '') ?>"><dt>Próxima dose</dt><dd><?= e($prox) ?></dd></div>
+    <div class="<?= $elevacao ? 'alerta' : '' ?>"><dt>Último controle</dt><dd><?= $ultimo ? e(Regras::NOME_TESTE[$ultimo['tipo']] . ' ' . ($ultimo['titulo_denominador'] ? Regras::titulo((int) $ultimo['titulo_denominador']) : ($ultimo['resultado'] === 'reagente' ? 'reagente' : 'não reagente'))) : '—' ?></dd><?php if ($ultimo): ?><dd class="sub"><?= e(data_br($ultimo['data_coleta'])) ?></dd><?php endif; ?></div>
+    <div class="<?= $pendP > 0 ? 'atencao' : '' ?>"><dt>Parcerias</dt><dd><?= count($parcerias) ?> registrada(s)</dd><dd class="sub"><?= $pendP ?> sem tratamento concluído</dd></div>
+  </dl>
 </header>
 <?php if (!$ativo): ?>
 <div class="cartao encerrado">
@@ -46,13 +71,19 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
   <?= e(Regras::titulo($elevacao['anterior'])) ?> → <?= e(Regras::titulo($elevacao['atual'])) ?> (<?= e(data_br($elevacao['data'])) ?>).
   Avaliar possível reinfecção ou falha. O alerta não confirma diagnóstico.</div>
 <?php endif; ?>
-<nav class="abas" aria-label="Seções do caso">
-  <a href="#tratamento">Tratamento</a><a href="#exames">Exames</a><a href="#parcerias">Parcerias</a><a href="#avaliacao">Avaliação clínica</a>
+<nav class="abas" role="tablist" aria-label="Seções do caso" data-abas>
+  <a role="tab" href="#tratamento" aria-controls="tratamento">Tratamento</a>
+  <a role="tab" href="#exames" aria-controls="exames">Exames <span class="contagem"><?= count($exames) ?></span></a>
+  <a role="tab" href="#parcerias" aria-controls="parcerias">Parcerias <span class="contagem"><?= count($parcerias) ?></span></a>
+  <a role="tab" href="#avaliacao" aria-controls="avaliacao">Avaliação clínica</a>
+  <?php if ($ativo): ?><a role="tab" href="#encerramento" aria-controls="encerramento">Encerramento</a><?php endif; ?>
 </nav>
 
 <div class="ficha">
-<section id="tratamento" class="cartao">
+<section id="tratamento" class="cartao painel" role="tabpanel">
   <h2>Tratamento</h2>
+  <div class="duas-colunas">
+  <div class="historico">
   <?php if ($esquemas === []): ?><p>Nenhum esquema registrado.</p><?php endif; ?>
   <?php foreach (array_reverse($esquemas) as $e): ?>
     <div class="esquema<?= $e['status'] === 'interrompido' ? ' apagado' : '' ?>">
@@ -60,7 +91,7 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
       <p class="sub"><?= (int) $e['doses_previstas'] ?> dose(s) prevista(s) · iniciado em <?= e(data_br($e['iniciado_em'])) ?>
         <?= $e['status'] === 'interrompido' ? ' · interrompido em ' . e(data_br($e['interrompido_em'])) . ' (' . e(str_replace('_', ' ', (string) $e['motivo_interrupcao'])) . '); doses preservadas' : '' ?></p>
       <?php if ($e['doses']): ?>
-      <ul class="lista">
+      <ul class="lista linha-tempo">
         <?php foreach ($e['doses'] as $d): ?>
           <li><span><?= (int) $d['numero_dose'] ?>ª dose · <?= e(data_br($d['data_aplicacao'])) ?></span>
               <span class="sub"><?= $d['medicamento'] === 'outro' ? e('Outro: ' . $d['medicamento_outro']) : 'Benzilpenicilina benzatina' ?> · <?= (int) $d['aplicacoes'] ?> aplicação(ões)<?= $d['intervalo_alerta'] ? ' · intervalo ' . e($intv[$d['intervalo_alerta']]) : '' ?></span></li>
@@ -72,19 +103,23 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
   <?php if ($proxima): ?><p class="mensagem <?= $proxima['codigo'] === 'O4' ? 'info' : 'erro' ?>">
     <?= ['O4' => 'A próxima dose vence hoje (7º dia).', 'O2' => "Dose atrasada: {$proxima['dias']}º dia desde a última.", 'O1' => "{$proxima['dias']} dias desde a última dose: reinício indicado, para avaliação profissional."][$proxima['codigo']] ?></p><?php endif; ?>
 
+  </div>
+  <div class="acoes">
   <?php if ($ativo && $vigente === null): ?>
-  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/esquemas')) ?>" class="form linha">
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/esquemas')) ?>" class="form grade caixa-form">
+    <h3>Iniciar tratamento</h3>
     <?= csrf_campo() ?>
     <label>Doses previstas <select name="doses_previstas"><option value="1"<?= $caso['classificacao'] === 'recente' ? ' selected' : '' ?>>1 (recente)</option><option value="3"<?= $caso['classificacao'] !== 'recente' ? ' selected' : '' ?>>3 (tardia ou duração ignorada)</option></select></label>
     <button class="botao">Iniciar esquema</button>
   </form>
   <?php elseif ($ativo): ?>
-  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/doses')) ?>" class="form grade">
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/doses')) ?>" class="form grade caixa-form">
+    <h3>Registrar nova dose</h3>
     <?= csrf_campo() ?>
     <label>Data da aplicação <input type="date" name="data_aplicacao" max="<?= e($hoje) ?>" value="<?= e($hoje) ?>" required></label>
-    <label>Medicamento <select name="medicamento"><option value="benzilpenicilina_benzatina">Benzilpenicilina benzatina</option><option value="outro">Outro</option></select></label>
+    <label class="largo">Medicamento <select name="medicamento"><option value="benzilpenicilina_benzatina">Benzilpenicilina benzatina</option><option value="outro">Outro</option></select></label>
     <label>Qual (se outro) <input name="medicamento_outro" maxlength="120"></label>
-    <label>Aplicações <select name="aplicacoes"><option value="2">2 (1,2 milhão UI em cada glúteo)</option><option value="1">1</option></select></label>
+    <label class="largo">Aplicações <select name="aplicacoes"><option value="2">2 (1,2 milhão UI em cada glúteo)</option><option value="1">1</option></select></label>
     <label>Lote <input name="lote" maxlength="60"></label>
     <label>Aplicado por <input name="aplicado_por" maxlength="120"></label>
     <label class="check"><input type="checkbox" name="confirmar_antecipada" value="1"> Confirmo o registro com intervalo menor que 7 dias</label>
@@ -102,9 +137,11 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
     </form>
   </details>
   <?php endif; ?>
+  </div>
+  </div>
 </section>
 
-<section id="exames" class="cartao">
+<section id="exames" class="cartao painel" role="tabpanel">
   <h2>Exames</h2>
   <div class="tabela-caixa">
   <table class="tabela">
@@ -124,19 +161,23 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
   </div>
   <p class="nota">Valores de referência conforme o teste; confira sempre o laudo do laboratório. Testes treponêmicos podem continuar reagentes após o tratamento e não servem para monitorar a resposta.</p>
   <?php if ($ativo): ?>
-  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/laudo')) ?>" class="form grade">
+  <div class="duas-colunas">
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/laudo')) ?>" class="form grade caixa-form">
+    <h3>Ler laudo com IA</h3>
     <?= csrf_campo() ?>
     <label class="largo">Colar laudo fictício (sem nome ou documento da gestante)
       <textarea name="laudo" rows="4" maxlength="2000" placeholder="Ex.: VDRL: REAGENTE · Titulação 1:16 · Coleta 05/12/2026"></textarea></label>
     <div><button class="botao secundario">Ler laudo com IA</button></div>
   </form>
-  <?php if ($laudo): ?>
+  <div class="caixa-form<?= $laudo ? ' conferir' : '' ?>">
+    <?php if ($laudo): ?>
   <div class="mensagem info" role="status">
     <strong>Dados extraídos <?= $laudo['origem'] === 'ia' ? 'pela IA' : 'pela regra de reserva' ?>: confira e corrija antes de salvar.</strong>
     Nada foi gravado ainda.<?= $laudo['aviso'] ? ' ' . e($laudo['aviso']) : '' ?>
   </div>
   <?php endif; ?>
   <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/exames')) ?>" class="form grade">
+    <h3><?= $laudo ? 'Conferir dados do laudo' : 'Registrar exame de controle' ?></h3>
     <?= csrf_campo() ?>
     <?php if ($laudo): ?><input type="hidden" name="usar_laudo" value="1"><?php endif; ?>
     <label>Método <select name="tipo"><?= $opts(['vdrl' => 'VDRL', 'rpr' => 'RPR'], $pref['tipo']) ?></select></label>
@@ -149,14 +190,16 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
   <?php if ($laudo): ?>
   <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/laudo/descartar')) ?>"><?= csrf_campo() ?><button class="botao secundario">Cancelar leitura</button></form>
   <?php endif; ?>
+  </div>
+  </div>
   <?php endif; ?>
 </section>
 
-<section id="parcerias" class="cartao">
+<section id="parcerias" class="cartao painel" role="tabpanel">
   <h2>Parcerias</h2>
   <p class="nota">O sistema nunca contata a parceria nem revela o diagnóstico da gestante. A abordagem é da equipe.</p>
   <?php foreach ($parcerias as $p): ?>
-    <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/parcerias/' . $p['id'])) ?>" class="form grade parceria">
+    <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/parcerias/' . $p['id'])) ?>" class="form grade parceria caixa-form">
       <?= csrf_campo() ?>
       <h3><?= e($p['rotulo']) ?><span class="sub"> · última exposição <?= e(data_br($p['data_ultima_exposicao'])) ?></span></h3>
       <label>Situação <select name="situacao"<?= $ativo ? '' : ' disabled' ?>><?= $opts($sitP, $p['situacao']) ?></select></label>
@@ -179,16 +222,20 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
   <?php endif; ?>
 </section>
 
-<section id="avaliacao" class="cartao">
+<section id="avaliacao" class="cartao painel" role="tabpanel">
   <h2>Avaliação clínica</h2>
+  <div class="duas-colunas">
+  <div class="historico">
   <?php if ($avaliacoes === []): ?><p>Nenhuma avaliação registrada.</p><?php endif; ?>
-  <ul class="lista">
+  <ul class="lista linha-tempo">
     <?php foreach ($avaliacoes as $a): ?>
       <li><span><?= e(data_br($a['data_avaliacao'])) ?> · <?= e($sitA[$a['situacao']]) ?></span><?php if ($a['observacao']): ?><span class="sub"><?= e($a['observacao']) ?></span><?php endif; ?></li>
     <?php endforeach; ?>
   </ul>
+  </div>
   <?php if ($ativo): ?>
-  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/avaliacoes')) ?>" class="form grade">
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/avaliacoes')) ?>" class="form grade caixa-form">
+    <h3>Registrar avaliação</h3>
     <?= csrf_campo() ?>
     <label>Data <input type="date" name="data_avaliacao" max="<?= e($hoje) ?>" value="<?= e($hoje) ?>" required></label>
     <label>Situação <select name="situacao"><?= $opts($sitA) ?></select></label>
@@ -196,12 +243,13 @@ $pref = ['tipo' => in_array($ld['tipo'] ?? '', ['vdrl', 'rpr'], true) ? $ld['tip
     <div><button class="botao">Registrar avaliação</button></div>
   </form>
   <?php endif; ?>
+  </div>
 </section>
 <?php if ($ativo): ?>
-<section id="encerramento" class="cartao largo-total">
+<section id="encerramento" class="cartao painel" role="tabpanel">
   <h2>Encerrar acompanhamento gestacional</h2>
   <p class="nota">O encerramento não significa cura. No parto, o sistema calcula a adequação do tratamento e você confirma ou ajusta, com justificativa. Faltando informação, o resultado é "indeterminado".</p>
-  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/encerramento')) ?>" class="form grade">
+  <form method="post" action="<?= e(url('casos/' . $caso['id'] . '/encerramento')) ?>" class="form grade caixa-form">
     <?= csrf_campo() ?>
     <label>Tipo <select name="tipo"><?= $opts($encN) ?></select></label>
     <label>Data (do parto, se for o caso) <input type="date" name="data" max="<?= e($hoje) ?>" required></label>

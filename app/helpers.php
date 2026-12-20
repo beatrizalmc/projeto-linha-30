@@ -57,3 +57,11 @@ function post_opcao(string $campo, array $permitidos): ?string
     $v = (string) ($_POST[$campo] ?? '');
     return in_array($v, $permitidos, true) ? $v : null;
 }
+
+/** Endereço de um arquivo estático com a versão no fim, para o navegador não usar uma cópia antiga. */
+function asset(string $caminho): string
+{
+    $arquivo = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/' . ltrim($caminho, '/');
+    $versao = is_file($arquivo) ? (string) filemtime($arquivo) : '1';
+    return url($caminho) . '?v=' . $versao;
+}
